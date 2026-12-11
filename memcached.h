@@ -871,11 +871,11 @@ conn *conn_new(const int sfd, const enum conn_states init_state, const int read_
 
 void conn_worker_readd(conn *c);
 void clock_start(void);
-struct up_event;
-void read_handler(struct up_event *evt);
-bool read_retry(struct up_event *evt, void (*fn)(struct up_event *));
-void write_handler(struct up_event *evt);
-void udp_read_handler(struct up_event *evt);
+struct dugnad_event;
+void read_handler(struct dugnad_event *evt);
+bool read_retry(struct dugnad_event *evt, void (*fn)(struct dugnad_event *));
+void write_handler(struct dugnad_event *evt);
+void udp_read_handler(struct dugnad_event *evt);
 extern int daemonize(int nochdir, int noclose);
 
 #define mutex_lock(x) pthread_mutex_lock(x)

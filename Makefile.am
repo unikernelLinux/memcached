@@ -130,8 +130,8 @@ memcached_LDADD += vendor/liburing/src/liburing.a
 memcached_debug_LDADD += vendor/liburing/src/liburing.a
 endif
 
-memcached_LDADD += ../../libupcall/libupcall.a
-memcached_debug_LDADD += ../../libupcall/libupcall.a
+memcached_LDADD += ../../libdugnad/libdugnad.a
+memcached_debug_LDADD += ../../libdugnad/libdugnad.a
 
 memcached_debug_CFLAGS += -DMEMCACHED_DEBUG
 

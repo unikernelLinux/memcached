@@ -60,7 +60,7 @@ struct write_ctx {
 #endif
 
 #include "tls.h"
-#include "../../libupcall/upcall.h"
+#include "../../libdugnad/dugnad.h"
 
 #include "proto_text.h"
 #include "proto_bin.h"
@@ -768,12 +768,12 @@ void conn_free(conn *c) {
  * wakeup with nothing to read; the kernel passes key-less socket wakeups
  * through its readiness mask, so this is not an error. Returns false for
  * every other result, leaving the caller's own handling to run. */
-bool read_retry(struct up_event *evt, void (*fn)(struct up_event *)) {
+bool read_retry(struct dugnad_event *evt, void (*fn)(struct dugnad_event *)) {
     void *buf;
 
     switch (evt->result) {
     case -ENOMEM:
-        buf = malloc(upcall_buf_sz());
+        buf = malloc(dugnad_buf_sz());
         if (buf == NULL) {
             return false;
         }
@@ -784,16 +784,16 @@ bool read_retry(struct up_event *evt, void (*fn)(struct up_event *)) {
     default:
         return false;
     }
-    return_buffer(buf, upcall_buf_sz());
+    return_buffer(buf, dugnad_buf_sz());
     add_read(evt->fd, fn);
     return true;
 }
 
-static void drain_handler(struct up_event *evt) {
+static void drain_handler(struct dugnad_event *evt) {
     if (evt->result < 0 && read_retry(evt, drain_handler)) {
         return;
     }
-    return_buffer(evt->buf, upcall_buf_sz());
+    return_buffer(evt->buf, dugnad_buf_sz());
     if (evt->result <= 0) {
         add_close(evt->fd);
     } else {
@@ -2746,18 +2746,18 @@ static int read_into_chunked_item(conn *c) {
 }
 
 /*
- * Called by the upcall layer when a read completes on a connection fd.
+ * Called by the dugnad layer when a read completes on a connection fd.
  * Injects received data into the connection's command buffer and drives
  * the state machine.  Both conn_nread and conn_swallow drain from rbuf
  * into their own destinations, so we always land data here.
  */
-void read_handler(struct up_event *evt) {
+void read_handler(struct dugnad_event *evt) {
     conn *c = conns[evt->fd];
     int nbytes = evt->result;
 
     if (c == NULL) {
         if (evt->buf) {
-            return_buffer(evt->buf, upcall_buf_sz());
+            return_buffer(evt->buf, dugnad_buf_sz());
         }
         return;
     }
@@ -2769,20 +2769,20 @@ void read_handler(struct up_event *evt) {
     if (nbytes == 0) {
         c->close_reason = NORMAL_CLOSE;
         conn_set_state(c, conn_closing);
-        return_buffer(evt->buf, upcall_buf_sz());
+        return_buffer(evt->buf, dugnad_buf_sz());
         drive_machine(c);
         return;
     }
     if (nbytes < 0) {
         conn_set_state(c, conn_closing);
-        return_buffer(evt->buf, upcall_buf_sz());
+        return_buffer(evt->buf, dugnad_buf_sz());
         drive_machine(c);
         return;
     }
 
     if (!rbuf_alloc(c)) {
         conn_set_state(c, conn_closing);
-        return_buffer(evt->buf, upcall_buf_sz());
+        return_buffer(evt->buf, dugnad_buf_sz());
         drive_machine(c);
         return;
     }
@@ -2804,7 +2804,7 @@ void read_handler(struct up_event *evt) {
 
             if (!newbuf) {
                 conn_set_state(c, conn_closing);
-                return_buffer(evt->buf, upcall_buf_sz());
+                return_buffer(evt->buf, dugnad_buf_sz());
                 drive_machine(c);
                 return;
             }
@@ -2815,7 +2815,7 @@ void read_handler(struct up_event *evt) {
 
     memcpy(c->rcurr + c->rbytes, evt->buf, nbytes);
     c->rbytes += nbytes;
-    return_buffer(evt->buf, upcall_buf_sz());
+    return_buffer(evt->buf, dugnad_buf_sz());
 
     THR_STATS_LOCK(worker_me);
     worker_me->stats.bytes_read += nbytes;
@@ -2824,7 +2824,7 @@ void read_handler(struct up_event *evt) {
     drive_machine(c);
 }
 
-void write_handler(struct up_event *evt) {
+void write_handler(struct dugnad_event *evt) {
     /* Recover the write_ctx header that issue_write prepended before the data.
      * The kernel wrote only (ctx+1)[0..len-1] to the socket; the header was
      * not transmitted. */
@@ -2854,7 +2854,7 @@ void write_handler(struct up_event *evt) {
     drive_machine(c);
 }
 
-void udp_read_handler(struct up_event *evt) {
+void udp_read_handler(struct dugnad_event *evt) {
     conn *c = conns[evt->fd];
 
     if (evt->result < 0 && read_retry(evt, udp_read_handler)) {
@@ -2864,7 +2864,7 @@ void udp_read_handler(struct up_event *evt) {
     /* add_read consumed a datagram into evt->buf without the source address.
      * Discard it; try_read_udp calls recvfrom directly to get both data and
      * source address. */
-    return_buffer(evt->buf, upcall_buf_sz());
+    return_buffer(evt->buf, dugnad_buf_sz());
 
     if (c == NULL) {
         add_read(evt->fd, udp_read_handler);
@@ -2930,7 +2930,7 @@ static void drive_machine(conn *c) {
 
         switch(c->state) {
         case conn_listening:
-            /* Unreachable in upcall model: accept is handled by accept_handler
+            /* Unreachable in dugnad model: accept is handled by accept_handler
              * registered via add_accept in worker_listen. */
             abort();
 
@@ -3222,7 +3222,7 @@ static int server_socket_unix(const char *path, int access_mask) {
         close(sfd);
         return 1;
     }
-    /* TODO: register sfd with upcall accept path for unix socket support. */
+    /* TODO: register sfd with dugnad accept path for unix socket support. */
     close(sfd);
 
     return 0;
@@ -3278,11 +3278,11 @@ static void update_current_time(void) {
     }
 }
 
-static void clock_upcall_cb(struct up_event *evt) {
-    if (evt->result < 0 && read_retry(evt, clock_upcall_cb)) {
+static void clock_dugnad_cb(struct dugnad_event *evt) {
+    if (evt->result < 0 && read_retry(evt, clock_dugnad_cb)) {
         return;
     }
-    return_buffer(evt->buf, upcall_buf_sz());
+    return_buffer(evt->buf, dugnad_buf_sz());
     assoc_start_expand(stats_state.curr_items);
 
     if (settings.sig_hup) {
@@ -3309,7 +3309,7 @@ static void clock_upcall_cb(struct up_event *evt) {
     }
 
     update_current_time();
-    add_read(evt->fd, clock_upcall_cb);
+    add_read(evt->fd, clock_dugnad_cb);
 }
 
 static void clock_init(void) {
@@ -3329,10 +3329,10 @@ static void clock_init(void) {
     }
 }
 
-/* Call on an upcall worker: add_read queues on the calling thread, and only
+/* Call on an dugnad worker: add_read queues on the calling thread, and only
  * a worker submits its queue. */
 void clock_start(void) {
-    add_read(clock_timerfd, clock_upcall_cb);
+    add_read(clock_timerfd, clock_dugnad_cb);
 }
 
 static const char* flag_enabled_disabled(bool flag) {
@@ -5466,7 +5466,7 @@ int main (int argc, char **argv) {
     /* release workers into their event loops */
     fprintf(stderr, "!! MEMCACHED READY !!\n");
 
-    upcall_workers_go();
+    dugnad_workers_go();
 
     /* main thread waits for SIGTERM/SIGINT/SIGHUP to set stop_main_loop */
     while (stop_main_loop == NOT_STOP)

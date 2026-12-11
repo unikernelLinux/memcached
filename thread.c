@@ -21,7 +21,7 @@
 
 #include "queue.h"
 #include "tls.h"
-#include "../../libupcall/upcall.h"
+#include "../../libdugnad/dugnad.h"
 
 #ifdef __sun
 #include <atomic.h>
@@ -29,8 +29,8 @@
 
 #define ITEMS_PER_ALLOC 64
 
-#ifndef UPCALL_BATCH_SZ
-#define UPCALL_BATCH_SZ 32
+#ifndef DUGNAD_BATCH_SZ
+#define DUGNAD_BATCH_SZ 32
 #endif
 
 __thread LIBEVENT_THREAD *worker_me = NULL;
@@ -132,7 +132,7 @@ void pause_threads(enum pause_thread_types type) {
         return;
     }
 
-    // TODO: implement worker pause signal for upcall model
+    // TODO: implement worker pause signal for dugnad model
 }
 
 // MUST not be called with any deeper locks held
@@ -150,7 +150,7 @@ void stop_threads(void) {
     if (settings.verbose > 0)
         fprintf(stderr, "asking workers to stop\n");
 
-    // TODO: implement worker stop signal for upcall model
+    // TODO: implement worker stop signal for dugnad model
 
     // All of the workers are hung but haven't done cleanup yet.
 
@@ -227,7 +227,7 @@ LIBEVENT_THREAD *get_worker_thread(int id) {
 
 /********************************* WORKER SETUP ******************************/
 
-static void accept_handler(struct up_event *evt);
+static void accept_handler(struct dugnad_event *evt);
 
 static int worker_udp_listen(const char *interface, int port) {
     struct addrinfo hints = {
@@ -398,7 +398,7 @@ static void worker_init_listeners(void) {
     }
 }
 
-static void accept_handler(struct up_event *evt) {
+static void accept_handler(struct dugnad_event *evt) {
     int newfd = evt->result;
 
     add_accept(evt->fd, accept_handler);
@@ -461,7 +461,7 @@ static void worker_setup(int worker_id, int nr_workers) {
 
 #ifdef PROXY
 static void worker_loop(void) {
-    LIBEVENT_THREAD *me = &threads[upcall_worker_id()];
+    LIBEVENT_THREAD *me = &threads[dugnad_worker_id()];
     if (me->proxy_ctx) {
         proxy_gc_poke(me);
     }
@@ -675,7 +675,7 @@ void memcached_thread_init(int nthreads, void *arg) {
     int         i;
     int         power;
 
-    nthreads = upcall_nr_workers();
+    nthreads = dugnad_nr_workers();
     /* The stats loops walk settings.num_threads thread records. */
     settings.num_threads = nthreads;
 
@@ -732,8 +732,8 @@ void memcached_thread_init(int nthreads, void *arg) {
         threads[i].thread_baseid = i;
     }
 
-    if (upcall_init(UPCALL_BATCH_SZ, 4096, worker_setup, WORKER_LOOP) != 0) {
-        fprintf(stderr, "upcall_init failed\n");
+    if (dugnad_init(DUGNAD_BATCH_SZ, 4096, worker_setup, WORKER_LOOP) != 0) {
+        fprintf(stderr, "dugnad_init failed\n");
         exit(EXIT_FAILURE);
     }
 }
