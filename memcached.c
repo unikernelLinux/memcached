@@ -146,6 +146,7 @@ ssize_t tcp_write(conn *c, void *buf, size_t count) {
 }
 
 static enum transmit_result transmit(conn *c);
+static void issue_write(conn *c);
 
 /* This reduces the latency without adding lots of extra wiring to be able to
  * notify the listener thread of when to listen again.
@@ -2839,6 +2840,12 @@ void write_handler(struct dugnad_event *evt) {
      * or the conn struct generation was bumped by conn_new on fd reuse. */
     if (c == NULL || c != orig_c || c->tag != orig_gen)
         return;
+
+    /* Not writable yet: nothing was sent, so queue the same responses again. */
+    if (evt->result == -EAGAIN) {
+        issue_write(c);
+        return;
+    }
 
     if (evt->result < 0) {
         conn_set_state(c, conn_closing);
